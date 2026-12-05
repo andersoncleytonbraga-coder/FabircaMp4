@@ -149,7 +149,7 @@ header{
 .field input:focus,.field select:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,229,255,.15)}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .row .field{flex:1;min-width:140px}
-.modal .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.modal .foot{display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:14px;flex-wrap:wrap}
 .cover-edit{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
 .cover-edit img,.cover-edit .cv-ph{width:190px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid rgba(0,229,255,.3);background:#070a18;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:.75rem;text-align:center;padding:6px}
 .hint{font-size:.72rem;color:var(--dim);line-height:1.5;margin-top:4px}
@@ -171,6 +171,11 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
 .player-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid rgba(0,229,255,.2);background:rgba(10,13,30,.9)}
 .player-bar select{background:rgba(5,7,18,.9);border:1px solid rgba(0,229,255,.35);color:var(--txt);border-radius:8px;padding:7px 9px;font-size:.8rem;outline:none}
 .ep-mini{font-size:.72rem;color:var(--dim)}
+
+/* ===== Batch organizer ===== */
+.batch-group{display:flex;flex-direction:column;gap:10px;align-items:stretch;margin-bottom:14px}
+.batch-group h4{font-size:.88rem;color:var(--mag)}
+.section-h{font-size:.9rem;color:var(--cyan);margin:14px 0 8px;letter-spacing:.3px}
 
 /* ===== Toast ===== */
 #toasts{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99;display:flex;flex-direction:column;gap:8px;width:min(92vw,460px)}
@@ -218,7 +223,9 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
   <div class="toolbar">
     <button class="btn" id="btnAddVideos">🎬 Adicionar Vídeos</button>
     <button class="btn mag" id="btnNewFolder">📁 Nova Pasta / Série</button>
+    <button class="btn vio" id="btnBatchOrganize">📦 Organizar em Lote</button>
     <button class="btn ok" id="btnDriveMain">☁ Google Drive</button>
+    <button class="btn ok" id="btnDriveSettings">⚡ Drive Rápido</button>
     <button class="btn vio" id="btnExport">⇪ Exportar / Gerar Link &amp; Pacote</button>
   </div>
 
@@ -235,6 +242,7 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
 </div>
 
 <input type="file" id="filePicker" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" multiple hidden>
+<input type="file" id="batchFilePicker" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" multiple hidden>
 <input type="file" id="coverPicker" accept="image/*" hidden>
 <input type="file" id="importPicker" accept="application/json,.json" hidden>
 <video id="hiddenVideo" muted playsinline preload="metadata"></video>
@@ -313,7 +321,7 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
     </div>
     <div class="field"><label>LINK DO GOOGLE DRIVE (opcional — salvo junto com o registro)</label>
       <input id="editDrive" placeholder="https://drive.google.com/file/d/…">
-      <div class="hint">Envie o <b>.mp4</b> pelo botão ☁ Google Drive e cole aqui o link compartilhável gerado lá. Nada é apagado por aqui — o arquivo na nuvem só é removido se <b>você</b> excluir manualmente no Drive.</div>
+      <div class="hint">Envie o <b>.mp4</b> pelo botão ☁ Google Drive (manual) ou ⚡ Drive Rápido (automático) e o link cai aqui sozinho. Nada é apagado por aqui — o arquivo na nuvem só é removido se <b>você</b> excluir manualmente no Drive.</div>
     </div>
     <div class="field"><label>CAPA</label>
       <div class="cover-edit">
@@ -330,6 +338,42 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
     <div class="foot">
       <button class="btn sm danger" data-close="editModal">Cancelar</button>
       <button class="btn sm" id="btnSaveEdit">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Organizador em Lote -->
+<div class="overlay" id="batchModal">
+  <div class="modal" style="max-width:780px">
+    <h3 class="mag">📦 Organizador em Lote</h3>
+    <div class="hint">Agrupamos por nome de arquivo — edite o que precisar antes de salvar. <b>Nada é gravado no acervo até você clicar em "Salvar tudo".</b> Se duas pastas aqui ficarem com o mesmo nome (ou o mesmo nome de uma pasta que já existe no acervo), os episódios são somados na mesma pasta.</div>
+    <div id="batchModalBody"></div>
+    <div class="foot">
+      <button class="btn sm danger" data-close="batchModal">Cancelar</button>
+      <button class="btn sm mag" id="btnCommitBatch">💾 Salvar tudo no acervo</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Drive Rápido (OAuth) -->
+<div class="overlay" id="driveConfigModal">
+  <div class="modal">
+    <h3 class="ok" style="color:var(--ok);text-shadow:0 0 10px rgba(45,255,168,.5)">⚡ Google Drive — Envio Rápido com Link Automático</h3>
+    <div class="hint">Isso substitui o fluxo manual (abrir o Drive, escolher o arquivo, esperar, compartilhar, copiar link). Você autoriza o próprio app a enviar pro <b>seu</b> Drive — direto do navegador, sem passar por nenhum servidor seu.</div>
+    <ol class="steps">
+      <li>Acesse <code>console.cloud.google.com</code>, crie (ou reuse) um projeto e em <b>APIs e serviços → Biblioteca</b> ative a <code>Google Drive API</code>.</li>
+      <li>Em <b>APIs e serviços → Tela de consentimento OAuth</b>: tipo <b>Externo</b>, preencha nome do app e seu e-mail, e em <b>Usuários de teste</b> adicione o seu próprio e-mail do Google. Assim só você autoriza, sem precisar de revisão do Google.</li>
+      <li>Em <b>Credenciais → Criar credenciais → ID do cliente OAuth</b>, tipo <b>Aplicativo da Web</b>.</li>
+      <li>Em <b>Origens JavaScript autorizadas</b>, adicione o endereço onde este arquivo vai ficar hospedado (ex.: <code>https://seu-usuario.github.io</code>, sem barra no final). Pra testar local, adicione também <code>http://localhost</code>.</li>
+      <li>Copie o <b>Client ID</b> (termina em <code>.apps.googleusercontent.com</code>) e cole abaixo.</li>
+    </ol>
+    <div class="field"><label>CLIENT ID OAUTH</label><input id="driveClientIdInput" placeholder="xxxxxxxx.apps.googleusercontent.com"></div>
+    <div class="hint"><b>Observação:</b> se a internet cair no meio de um envio grande, hoje é preciso clicar em ⚡ de novo pra esse arquivo (reinicia o envio dele). Funciona melhor em Wi-Fi para vídeos grandes.</div>
+    <div class="foot">
+      <span class="ep-mini" id="driveStatusText">Não conectado.</span>
+      <span class="sp" style="flex:1"></span>
+      <button class="btn sm danger" data-close="driveConfigModal">Fechar</button>
+      <button class="btn sm ok" id="btnDriveConnect">Conectar ao Google Drive</button>
     </div>
   </div>
 </div>
@@ -356,14 +400,13 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
       <li>Envie este arquivo <code>index.html</code> para o repositório (botão <b>Add file → Upload files</b>).</li>
       <li>Vá em <b>Settings → Pages</b>, em <b>Branch</b> escolha <code>main</code> e salve.</li>
       <li>Pronto: seu site fica no ar em <code>https://SEU-USUARIO.github.io/meu-acervo/</code> — este é o link público permanente do site.</li>
-      <li>Vídeos são grandes: o GitHub limita arquivos a <b>100 MB</b>. O fluxo recomendado é enviar os <code>.mp4</code> ao <b>Google Drive</b> (botão ☁) e colar o link em cada item — ou adicionar os arquivos no mesmo aparelho/navegador, pois o acervo fica salvo no <b>IndexedDB</b> do navegador e não se apaga sozinho.</li>
+      <li>Vídeos são grandes: o GitHub limita arquivos a <b>100 MB</b>. O fluxo recomendado é enviar os <code>.mp4</code> ao <b>Google Drive</b> (botão ☁ ou ⚡) e colar/gerar o link em cada item — ou adicionar os arquivos no mesmo aparelho/navegador, pois o acervo fica salvo no <b>IndexedDB</b> do navegador e não se apaga sozinho.</li>
     </ol>
-    <label style="margin:14px 0 4px;display:block;font-size:.76rem;color:var(--dim);font-weight:600">☁ ENVIAR VÍDEO AO GOOGLE DRIVE (sem apagar nada)</label>
+    <label style="margin:14px 0 4px;display:block;font-size:.76rem;color:var(--dim);font-weight:600">☁ ENVIAR VÍDEO AO GOOGLE DRIVE</label>
     <ol class="steps">
-      <li>Clique no botão <b>☁ Google Drive</b> do item — o título é copiado automaticamente e o Drive abre.</li>
-      <li>No Drive: <b>Novo → Upload de arquivo</b> e escolha o mesmo <code>.mp4</code> do aparelho.</li>
-      <li>Clique com o botão direito no arquivo enviado → <b>Compartilhar → Copiar link</b> (qualquer pessoa com o link).</li>
-      <li>Cole o link no item (botão ✏ Editar) para guardar a nuvem junto do acervo. O arquivo fica no Drive até <b>você</b> apagá-lo manualmente.</li>
+      <li><b>Manual:</b> clique no botão ☁ do item — o título é copiado automaticamente e o Drive abre. Faça upload lá, compartilhe e cole o link no item (botão ✏ Editar).</li>
+      <li><b>Rápido (recomendado):</b> configure uma vez em <b>⚡ Drive Rápido</b> (topo da tela) e depois é só clicar no ⚡ de cada item — o upload e o link público acontecem sozinhos.</li>
+      <li>O arquivo fica no Drive até <b>você</b> apagá-lo manualmente, por qualquer um dos dois caminhos.</li>
     </ol>
     <div class="foot"><button class="btn sm" data-close="exportModal">Fechar</button></div>
   </div>
@@ -393,10 +436,15 @@ const state = {
   editCoverData: undefined,
   folderCoverData: null,
   coverTarget: null,
+  batchAnalysis: null,
 };
 
 const VIDEO_EXTS = ["mp4","mkv","webm","mov","m4v","avi","ogv","ts"];
 const $ = (id) => document.getElementById(id);
+function isVideoFile(f) {
+  const ext = (f.name.split(".").pop() || "").toLowerCase();
+  return f.type.startsWith("video/") || VIDEO_EXTS.includes(ext);
+}
 
 // ---------- Toasts ----------
 function toast(msg, type = "", ms = 4200) {
@@ -404,6 +452,24 @@ function toast(msg, type = "", ms = 4200) {
   el.className = "toast " + type;
   el.textContent = msg;
   $("toasts").appendChild(el);
+  setTimeout(() => { el.style.opacity = "0"; el.style.transition = ".4s"; setTimeout(() => el.remove(), 400); }, ms);
+}
+function progressToast(id, msg) {
+  let el = document.getElementById(id);
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "toast";
+    el.id = id;
+    $("toasts").appendChild(el);
+  }
+  el.textContent = msg;
+}
+function finishProgressToast(id, msg, type = "", ms = 4200) {
+  const el = document.getElementById(id);
+  if (!el) { toast(msg, type, ms); return; }
+  el.className = "toast " + type;
+  el.textContent = msg;
+  el.removeAttribute("id");
   setTimeout(() => { el.style.opacity = "0"; el.style.transition = ".4s"; setTimeout(() => el.remove(), 400); }, ms);
 }
 
@@ -531,12 +597,9 @@ function captureVideoCover(fileOrBlob, seekSec = 4) {
   });
 }
 
-// ---------- Adição de Vídeos / Pastas ----------
+// ---------- Adição de Vídeos / Pastas (fluxo simples, 1 destino) ----------
 async function handleSelectedFiles(fileList, targetFolderId = null) {
-  const files = Array.from(fileList || []).filter(f => {
-    const ext = (f.name.split(".").pop() || "").toLowerCase();
-    return f.type.startsWith("video/") || VIDEO_EXTS.includes(ext);
-  });
+  const files = Array.from(fileList || []).filter(isVideoFile);
 
   if (!files.length) {
     toast("Nenhum arquivo de vídeo válido selecionado.", "warn");
@@ -590,6 +653,391 @@ async function handleSelectedFiles(fileList, targetFolderId = null) {
   }
 }
 
+// ---------- Organizador em Lote: agrupa por série automaticamente ----------
+function analyzeBatch(files) {
+  const groups = {};
+  let standalone = [];
+
+  files.forEach(file => {
+    const parsed = parseFilename(file.name);
+    const key = parsed.title.trim().toLowerCase() || file.name.toLowerCase();
+    if (parsed.episode !== null || parsed.season !== null) {
+      if (!groups[key]) groups[key] = { title: parsed.title, category: "Série", season: parsed.season, items: [] };
+      groups[key].items.push({ file, episode: parsed.episode, season: parsed.season, title: parsed.title });
+    } else {
+      standalone.push({ file, title: parsed.title, key, category: "Filme" });
+    }
+  });
+
+  // arquivos "soltos" (sem Sxx/Epxx) que batem com o nome de um grupo detectado viram episódio desse grupo
+  standalone = standalone.filter(s => {
+    if (groups[s.key]) {
+      groups[s.key].items.push({ file: s.file, episode: null, season: null, title: s.title });
+      return false;
+    }
+    return true;
+  });
+
+  // 2+ arquivos soltos com o MESMO nome detectado também viram um grupo (numerados na ordem do nome)
+  const byKey = {};
+  standalone.forEach(s => { (byKey[s.key] ||= []).push(s); });
+  Object.keys(byKey).forEach(key => {
+    const arr = byKey[key];
+    if (arr.length > 1) {
+      groups[key] = groups[key] || { title: arr[0].title, category: "Série", season: null, items: [] };
+      arr.forEach(s => groups[key].items.push({ file: s.file, episode: null, season: null, title: s.title }));
+    }
+  });
+  standalone = standalone.filter(s => byKey[s.key].length <= 1);
+
+  // ordena cada grupo pelo nome do arquivo (ordem natural) e preenche número de episódio quando faltar
+  Object.values(groups).forEach(g => {
+    g.items.sort((a, b) => a.file.name.localeCompare(b.file.name, "pt", { numeric: true, sensitivity: "base" }));
+    let next = 1;
+    g.items.forEach(it => {
+      if (it.episode === null) it.episode = next;
+      next = Math.max(next, it.episode) + 1;
+    });
+    g.items.sort((a, b) => a.episode - b.episode);
+  });
+
+  return { groups, standalone };
+}
+
+function renderBatchModal() {
+  const a = state.batchAnalysis;
+  const body = $("batchModalBody");
+  if (!a) { body.innerHTML = ""; return; }
+  const groupKeys = Object.keys(a.groups).filter(k => a.groups[k].items.length);
+
+  const groupsHtml = groupKeys.map(key => {
+    const g = a.groups[key];
+    const items = g.items;
+    return `
+      <div class="batch-group folder-head">
+        <div class="row">
+          <div class="field" style="flex:2"><label>NOME DA PASTA/SÉRIE</label>
+            <input data-gtitle="${esc(key)}" value="${esc(g.title)}"></div>
+          <div class="field"><label>CATEGORIA</label>
+            <select data-gcat="${esc(key)}">
+              ${["Série","Anime","Novela","Filmes","Documentários","Outros"].map(c => `<option ${g.category===c?"selected":""}>${c}</option>`).join("")}
+            </select></div>
+        </div>
+        <div class="eplist">
+          ${items.map((it, idx) => `
+            <div class="ep">
+              <div class="order-btns">
+                <button data-gmove="-1" data-gkey="${esc(key)}" data-gidx="${idx}" ${idx===0?"disabled":""} title="Subir">▲</button>
+                <button data-gmove="1" data-gkey="${esc(key)}" data-gidx="${idx}" ${idx===items.length-1?"disabled":""} title="Descer">▼</button>
+              </div>
+              <div class="info">
+                <div class="row">
+                  <div class="field" style="flex:0 0 76px;margin-bottom:0"><label>Ep.</label><input type="number" data-gep="${esc(key)}:${idx}" value="${it.episode ?? ""}"></div>
+                  <div class="field" style="flex:1;margin-bottom:0"><label>Título</label><input data-gtitle2="${esc(key)}:${idx}" value="${esc(it.title)}"></div>
+                </div>
+                <small>${esc(it.file.name)} · ${fmtSize(it.file.size)}</small>
+              </div>
+              <button class="btn sm danger" data-gremove="${esc(key)}:${idx}" title="Remover deste grupo">✕</button>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const standaloneHtml = a.standalone.map((s, idx) => `
+    <div class="ep">
+      <div class="info">
+        <div class="row">
+          <div class="field" style="flex:1;margin-bottom:0"><label>Título</label><input data-stitle="${idx}" value="${esc(s.title)}"></div>
+          <div class="field" style="margin-bottom:0"><label>CATEGORIA</label>
+            <select data-scat="${idx}">
+              ${["Filme","Documentários","Outros"].map(c => `<option ${s.category===c?"selected":""}>${c}</option>`).join("")}
+            </select></div>
+        </div>
+        <small>${esc(s.file.name)} · ${fmtSize(s.file.size)}</small>
+      </div>
+      <button class="btn sm" data-stoepisode="${idx}" title="É episódio de uma série? Clique para converter">📁→Ep</button>
+    </div>
+  `).join("");
+
+  body.innerHTML = `
+    ${groupKeys.length ? `<div class="section-h">📁 Séries / Animes / Novelas detectados (${groupKeys.length})</div>${groupsHtml}` : ""}
+    ${a.standalone.length ? `<div class="section-h">🎬 Filmes avulsos (${a.standalone.length})</div><div class="eplist">${standaloneHtml}</div>` : ""}
+    ${!groupKeys.length && !a.standalone.length ? `<div class="empty">Nada pra organizar.</div>` : ""}
+  `;
+
+  body.querySelectorAll("[data-gtitle]").forEach(el => { el.oninput = () => { a.groups[el.dataset.gtitle].title = el.value; }; });
+  body.querySelectorAll("[data-gcat]").forEach(el => { el.onchange = () => { a.groups[el.dataset.gcat].category = el.value; }; });
+  body.querySelectorAll("[data-gep]").forEach(el => {
+    el.oninput = () => { const [key, idx] = el.dataset.gep.split(":"); a.groups[key].items[+idx].episode = el.value === "" ? null : Number(el.value); };
+  });
+  body.querySelectorAll("[data-gtitle2]").forEach(el => {
+    el.oninput = () => { const [key, idx] = el.dataset.gtitle2.split(":"); a.groups[key].items[+idx].title = el.value; };
+  });
+  body.querySelectorAll("[data-gremove]").forEach(el => {
+    el.onclick = () => {
+      const [key, idx] = el.dataset.gremove.split(":");
+      const it = a.groups[key].items.splice(+idx, 1)[0];
+      a.standalone.push({ file: it.file, title: it.title, category: "Filme" });
+      renderBatchModal();
+    };
+  });
+  body.querySelectorAll("[data-gmove]").forEach(el => {
+    el.onclick = () => {
+      const key = el.dataset.gkey, idx = Number(el.dataset.gidx), dir = Number(el.dataset.gmove);
+      const items = a.groups[key].items;
+      const j = idx + dir;
+      if (j < 0 || j >= items.length) return;
+      [items[idx], items[j]] = [items[j], items[idx]];
+      items.forEach((it, i) => { /* reordenar visualmente; número do episódio fica como o usuário definiu */ });
+      renderBatchModal();
+    };
+  });
+  body.querySelectorAll("[data-stitle]").forEach(el => { el.oninput = () => { a.standalone[+el.dataset.stitle].title = el.value; }; });
+  body.querySelectorAll("[data-scat]").forEach(el => { el.onchange = () => { a.standalone[+el.dataset.scat].category = el.value; }; });
+  body.querySelectorAll("[data-stoepisode]").forEach(el => {
+    el.onclick = () => {
+      const idx = Number(el.dataset.stoepisode);
+      const s = a.standalone[idx];
+      const folderName = prompt('Nome da pasta/série para "' + s.title + '":', s.title);
+      if (!folderName || !folderName.trim()) return;
+      const epNum = Number(prompt("Número do episódio/capítulo:", "1")) || 1;
+      const key = folderName.trim().toLowerCase();
+      if (!a.groups[key]) a.groups[key] = { title: folderName.trim(), category: "Série", season: null, items: [] };
+      a.groups[key].items.push({ file: s.file, episode: epNum, season: null, title: s.title });
+      a.groups[key].items.sort((x, y) => x.episode - y.episode);
+      a.standalone.splice(idx, 1);
+      renderBatchModal();
+    };
+  });
+}
+
+async function commitBatch() {
+  const analysis = state.batchAnalysis;
+  if (!analysis) return;
+
+  // funde grupos cujo nome (editado) ficou igual, ignorando maiúsc./espaços
+  const byName = {};
+  Object.values(analysis.groups).forEach(g => {
+    if (!g.items.length) return;
+    const nameKey = g.title.trim().toLowerCase();
+    if (!nameKey) return;
+    if (!byName[nameKey]) byName[nameKey] = { title: g.title.trim(), category: g.category, season: g.season, items: [...g.items] };
+    else byName[nameKey].items.push(...g.items);
+  });
+
+  let totalAdded = 0;
+  for (const nameKey in byName) {
+    const g = byName[nameKey];
+    let folder = state.items.find(i => i.type === "folder" && i.title.trim().toLowerCase() === nameKey);
+    if (!folder) {
+      folder = {
+        id: uid(), type: "folder", title: g.title, category: g.category || "Série",
+        season: g.season ? String(g.season) : "", cover: null, driveUrl: "", createdAt: Date.now(),
+      };
+      await dbPutItem(folder);
+      state.items.push(folder);
+    }
+    let existingCount = state.items.filter(x => x.type === "video" && x.parentId === folder.id).length;
+    const sortedItems = [...g.items].sort((a, b) => (a.episode ?? 999999) - (b.episode ?? 999999));
+    for (const it of sortedItems) {
+      const id = uid();
+      const cover = await captureVideoCover(it.file, 4);
+      const epNum = it.episode !== null && it.episode !== undefined ? it.episode : (++existingCount);
+      const item = {
+        id, type: "video", title: it.title || parseFilename(it.file.name).title,
+        originalName: it.file.name, category: folder.category || "Série",
+        parentId: folder.id, episode: epNum, season: it.season ?? (folder.season || null),
+        size: it.file.size, mime: it.file.type || "video/mp4",
+        cover: cover || null, driveUrl: "", createdAt: Date.now() + totalAdded,
+      };
+      await dbPutFile(id, it.file);
+      await dbPutItem(item);
+      state.items.push(item);
+      totalAdded++;
+    }
+  }
+
+  for (const s of analysis.standalone) {
+    const id = uid();
+    const cover = await captureVideoCover(s.file, 4);
+    const item = {
+      id, type: "video", title: s.title, originalName: s.file.name,
+      category: s.category || "Filme", parentId: null, episode: null, season: null,
+      size: s.file.size, mime: s.file.type || "video/mp4",
+      cover: cover || null, driveUrl: "", createdAt: Date.now() + totalAdded,
+    };
+    await dbPutFile(id, s.file);
+    await dbPutItem(item);
+    state.items.push(item);
+    totalAdded++;
+  }
+
+  toast(`✅ ${totalAdded} vídeo(s) organizados e salvos no acervo!`, "ok");
+  $("batchModal").classList.remove("open");
+  state.batchAnalysis = null;
+  render();
+}
+
+// ---------- Google Drive — Envio Rápido (OAuth, link automático) ----------
+const driveState = {
+  clientId: localStorage.getItem("driveClientId") || "",
+  accessToken: null,
+  tokenExpiresAt: 0,
+  tokenClient: null,
+};
+
+function loadGIS() {
+  return new Promise((resolve, reject) => {
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) return resolve();
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error("Não foi possível carregar o script do Google (verifique sua internet)."));
+    document.head.appendChild(s);
+  });
+}
+
+function updateDriveStatusUI() {
+  const el = $("driveStatusText");
+  if (!el) return;
+  el.textContent = (driveState.accessToken && Date.now() < driveState.tokenExpiresAt)
+    ? "☁⚡ Conectado."
+    : (driveState.clientId ? "Client ID salvo — clique em Conectar." : "Não conectado.");
+}
+
+async function connectDrive() {
+  const clientId = $("driveClientIdInput").value.trim();
+  if (!clientId) { toast("Cole o Client ID OAuth primeiro.", "warn"); return; }
+  localStorage.setItem("driveClientId", clientId);
+  driveState.clientId = clientId;
+  try {
+    await loadGIS();
+  } catch (e) {
+    toast(e.message, "err");
+    return;
+  }
+
+  driveState.tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: clientId,
+    scope: "https://www.googleapis.com/auth/drive.file",
+    callback: (resp) => {
+      if (resp.error) { toast("Falha ao conectar: " + resp.error, "err"); return; }
+      driveState.accessToken = resp.access_token;
+      driveState.tokenExpiresAt = Date.now() + (resp.expires_in * 1000) - 60000;
+      toast("☁⚡ Conectado ao Google Drive!", "ok");
+      updateDriveStatusUI();
+    },
+  });
+  driveState.tokenClient.requestAccessToken({ prompt: "consent" });
+}
+
+function ensureDriveToken() {
+  if (driveState.accessToken && Date.now() < driveState.tokenExpiresAt) return Promise.resolve(true);
+  if (!driveState.tokenClient) {
+    toast("Conecte o Google Drive primeiro (botão ⚡ Drive Rápido no topo).", "warn");
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    const prevCb = driveState.tokenClient.callback;
+    driveState.tokenClient.callback = (resp) => {
+      driveState.tokenClient.callback = prevCb;
+      if (resp.error) { toast("Sessão do Drive expirou e não foi possível renovar: " + resp.error, "err"); resolve(false); return; }
+      driveState.accessToken = resp.access_token;
+      driveState.tokenExpiresAt = Date.now() + (resp.expires_in * 1000) - 60000;
+      resolve(true);
+    };
+    driveState.tokenClient.requestAccessToken({ prompt: "" });
+  });
+}
+
+async function startResumableSession(accessToken, name, mimeType, size) {
+  const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + accessToken,
+      "Content-Type": "application/json; charset=UTF-8",
+      "X-Upload-Content-Type": mimeType || "application/octet-stream",
+      "X-Upload-Content-Length": String(size),
+    },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) throw new Error("Não foi possível iniciar o upload no Drive (HTTP " + res.status + ").");
+  const location = res.headers.get("Location") || res.headers.get("location");
+  if (!location) throw new Error("O Drive não retornou a URL de upload.");
+  return location;
+}
+
+function xhrUploadResumable(sessionUrl, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", sessionUrl, true);
+    xhr.setRequestHeader("Content-Type", blob.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try { resolve(JSON.parse(xhr.responseText)); } catch { resolve({}); }
+      } else {
+        reject(new Error("Upload falhou (HTTP " + xhr.status + ")."));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Erro de rede durante o upload."));
+    xhr.send(blob);
+  });
+}
+
+async function makeFilePublicAndGetLink(accessToken, fileId) {
+  await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions`, {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + accessToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ role: "reader", type: "anyone" }),
+  });
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=webViewLink`, {
+    headers: { "Authorization": "Bearer " + accessToken },
+  });
+  const data = await res.json();
+  return data.webViewLink || `https://drive.google.com/file/d/${fileId}/view`;
+}
+
+async function driveFastUpload(id) {
+  const item = state.items.find(i => i.id === id);
+  if (!item || item.type !== "video") return;
+  const ok = await ensureDriveToken();
+  if (!ok) return;
+  const blob = await dbGetFile(id);
+  if (!blob) { toast("Arquivo local não encontrado para enviar.", "err"); return; }
+
+  const toastId = "up-" + id;
+  progressToast(toastId, `⬆ Enviando "${item.title}"… 0%`);
+  try {
+    const sessionUrl = await startResumableSession(driveState.accessToken, item.originalName || item.title, item.mime, blob.size);
+    const result = await xhrUploadResumable(sessionUrl, blob, (frac) => {
+      progressToast(toastId, `⬆ Enviando "${item.title}"… ${Math.round(frac * 100)}%`);
+    });
+    const link = await makeFilePublicAndGetLink(driveState.accessToken, result.id);
+    item.driveUrl = link;
+    await dbPutItem(item);
+    finishProgressToast(toastId, `☁⚡ "${item.title}" enviado! Link público gerado automaticamente.`, "ok");
+    render();
+  } catch (e) {
+    finishProgressToast(toastId, `❌ Falha ao enviar "${item.title}": ${e.message}`, "err", 7000);
+  }
+}
+
+async function driveFastUploadFolder(folderId) {
+  const eps = state.items
+    .filter(i => i.type === "video" && i.parentId === folderId && !i.driveUrl)
+    .sort((a, b) => (a.episode ?? 999999) - (b.episode ?? 999999));
+  if (!eps.length) { toast("Todos os episódios desta pasta já têm link do Drive (ou a pasta está vazia).", "warn"); return; }
+  const ok = await ensureDriveToken();
+  if (!ok) return;
+  toast(`⚡ Enviando ${eps.length} episódio(s) pro Drive em sequência…`, "ok", 3500);
+  for (const ep of eps) {
+    await driveFastUpload(ep.id);
+  }
+}
+
 // ---------- Renderização ----------
 function renderStats() {
   const videos = state.items.filter(i => i.type === "video");
@@ -621,6 +1069,7 @@ function render() {
         <label class="switch"><input type="checkbox" id="chkAutoNext" ${state.autoplayNext ? "checked" : ""}> Próximo automático</label>
         <button class="btn sm" id="btnAddEpHere">+ Adicionar episódios aqui</button>
         <button class="btn sm ok" id="btnDriveFolder">☁ Drive</button>
+        <button class="btn sm ok" id="btnDriveFastFolder">⚡ Enviar pasta</button>
         <button class="btn sm" id="btnEditFolder">✏ Editar pasta</button>
       </div>
       ${eps.length === 0
@@ -639,7 +1088,8 @@ function render() {
               <div class="acts">
                 <button class="btn sm" data-play="${ep.id}">▶ Assistir</button>
                 <button class="btn sm" data-link="${ep.id}" title="Copiar link">🔗</button>
-                <button class="btn sm ok" data-drive="${ep.id}" title="Google Drive">☁</button>
+                <button class="btn sm ok" data-drive="${ep.id}" title="Google Drive (manual)">☁</button>
+                <button class="btn sm ok" data-drivefast="${ep.id}" title="Drive Rápido (link automático)">⚡</button>
                 <button class="btn sm" data-edit="${ep.id}" title="Editar">✏</button>
                 <button class="btn sm danger" data-del="${ep.id}" title="Excluir">🗑</button>
               </div>
@@ -652,6 +1102,7 @@ function render() {
     $("chkAutoNext").onchange = (e) => { state.autoplayNext = e.target.checked; };
     $("btnAddEpHere").onclick = () => { state.pendingFolderFiles = folder.id; $("filePicker").click(); };
     $("btnDriveFolder").onclick = () => openDriveFor(folder);
+    $("btnDriveFastFolder").onclick = () => driveFastUploadFolder(folder.id);
     $("btnEditFolder").onclick = () => openEditModal(folder.id);
     bindItemActions(root, eps);
     return;
@@ -673,7 +1124,7 @@ function render() {
   list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   if (!list.length) {
-    root.innerHTML = `<div class="empty"><span class="big">🎬</span>Nenhum item encontrado no acervo.<br>Clique em <b>🎬 Adicionar Vídeos</b> para filmes soltos ou <b>📁 Nova Pasta / Série</b> para organizar episódios.</div>`;
+    root.innerHTML = `<div class="empty"><span class="big">🎬</span>Nenhum item encontrado no acervo.<br>Clique em <b>🎬 Adicionar Vídeos</b> para filmes soltos, <b>📁 Nova Pasta / Série</b> para organizar manualmente, ou <b>📦 Organizar em Lote</b> pra deixar o app agrupar vários de uma vez.</div>`;
     return;
   }
 
@@ -700,10 +1151,10 @@ function render() {
           </div>
           <div class="cactions">
             ${isFolder
-              ? `<button class="btn sm mag" data-open-folder="${item.id}">📂 Abrir</button>`
-              : `<button class="btn sm" data-play="${item.id}">▶ Play</button>`}
+              ? `<button class="btn sm mag" data-open-folder="${item.id}">📂 Abrir</button><button class="btn sm ok" data-drivefastfolder="${item.id}" title="Enviar todos os episódios pro Drive">⚡ Tudo</button>`
+              : `<button class="btn sm" data-play="${item.id}">▶ Play</button><button class="btn sm ok" data-drivefast="${item.id}" title="Drive Rápido (link automático)">⚡</button>`}
             <button class="btn sm" data-link="${item.id}" title="Gerar/copiar link">🔗</button>
-            <button class="btn sm ok" data-drive="${item.id}" title="Google Drive">☁</button>
+            <button class="btn sm ok" data-drive="${item.id}" title="Google Drive (manual)">☁</button>
             <button class="btn sm" data-edit="${item.id}" title="Editar">✏</button>
             <button class="btn sm danger" data-del="${item.id}" title="Excluir">🗑</button>
           </div>
@@ -730,6 +1181,12 @@ function bindItemActions(container, folderEps = null) {
       const it = state.items.find(x => x.id === el.dataset.drive);
       if (it) openDriveFor(it);
     };
+  });
+  container.querySelectorAll("[data-drivefast]").forEach(el => {
+    el.onclick = () => driveFastUpload(el.dataset.drivefast);
+  });
+  container.querySelectorAll("[data-drivefastfolder]").forEach(el => {
+    el.onclick = () => driveFastUploadFolder(el.dataset.drivefastfolder);
   });
   container.querySelectorAll("[data-edit]").forEach(el => {
     el.onclick = () => openEditModal(el.dataset.edit);
@@ -810,7 +1267,7 @@ function closePlayer() {
   $("playerOverlay").classList.remove("open");
 }
 
-// ---------- Links & Google Drive ----------
+// ---------- Links & Google Drive (manual) ----------
 async function copyText(txt) {
   try { await navigator.clipboard.writeText(txt); return true; }
   catch {
@@ -1006,6 +1463,27 @@ async function init() {
 
   $("btnDriveMain").onclick = () => window.open("https://drive.google.com/drive/u/0/my-drive", "_blank", "noopener");
   $("btnExport").onclick = openExportModal;
+
+  // Organizador em Lote
+  $("btnBatchOrganize").onclick = () => $("batchFilePicker").click();
+  $("batchFilePicker").onchange = (e) => {
+    const files = Array.from(e.target.files || []).filter(isVideoFile);
+    e.target.value = "";
+    if (!files.length) { toast("Nenhum arquivo de vídeo válido selecionado.", "warn"); return; }
+    state.batchAnalysis = analyzeBatch(files);
+    renderBatchModal();
+    $("batchModal").classList.add("open");
+  };
+  $("btnCommitBatch").onclick = commitBatch;
+
+  // Drive Rápido (OAuth)
+  $("driveClientIdInput").value = driveState.clientId;
+  $("btnDriveSettings").onclick = () => {
+    $("driveClientIdInput").value = driveState.clientId;
+    updateDriveStatusUI();
+    $("driveConfigModal").classList.add("open");
+  };
+  $("btnDriveConnect").onclick = connectDrive;
 
   $("btnGenBlob").onclick = async () => {
     const id = $("exportItemSelect").value;
