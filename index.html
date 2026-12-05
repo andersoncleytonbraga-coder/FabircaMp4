@@ -952,7 +952,9 @@ function ensureDriveToken() {
   });
 }
 
-async function startResumableSession(accessToken, name, mimeType, size) {
+async function startResumableSession(accessToken, name, mimeType, size, folderId = null) {
+  const metadata = { name };
+  if (folderId) metadata.parents = [folderId];
   const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", {
     method: "POST",
     headers: {
@@ -961,7 +963,7 @@ async function startResumableSession(accessToken, name, mimeType, size) {
       "X-Upload-Content-Type": mimeType || "application/octet-stream",
       "X-Upload-Content-Length": String(size),
     },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(metadata),
   });
   if (!res.ok) throw new Error("Não foi possível iniciar o upload no Drive (HTTP " + res.status + ").");
   const location = res.headers.get("Location") || res.headers.get("location");
@@ -1000,6 +1002,44 @@ async function makeFilePublicAndGetLink(accessToken, fileId) {
   return data.webViewLink || `https://drive.google.com/file/d/${fileId}/view`;
 }
 
+// Cria (ou reaproveita) uma pasta real no Google Drive espelhando a pasta do acervo
+async function createDriveFolderAndGetLink(accessToken, folderTitle) {
+  const createRes = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,webViewLink", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + accessToken,
+      "Content-Type": "application/json; charset=UTF-8",
+    },
+    body: JSON.stringify({ name: folderTitle, mimeType: "application/vnd.google-apps.folder" }),
+  });
+  if (!createRes.ok) throw new Error("Não foi possível criar a pasta no Google Drive (HTTP " + createRes.status + ").");
+  const folderData = await createRes.json();
+  const folderId = folderData.id;
+
+  await fetch(`https://www.googleapis.com/drive/v3/files/${folderId}/permissions`, {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + accessToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ role: "reader", type: "anyone" }),
+  });
+
+  const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${folderId}?fields=webViewLink`, {
+    headers: { "Authorization": "Bearer " + accessToken },
+  });
+  const meta = await metaRes.json();
+  const link = meta.webViewLink || folderData.webViewLink || `https://drive.google.com/drive/folders/${folderId}`;
+  return { folderId, link };
+}
+
+// Garante que a pasta do acervo já tem uma pasta real no Drive — reaproveita se já existir (nunca duplica)
+async function ensureDriveFolderFor(folder) {
+  if (folder.driveFolderId) return { folderId: folder.driveFolderId, link: folder.driveUrl };
+  const driveFolder = await createDriveFolderAndGetLink(driveState.accessToken, folder.title);
+  folder.driveFolderId = driveFolder.folderId;
+  folder.driveUrl = driveFolder.link;
+  await dbPutItem(folder);
+  return driveFolder;
+}
+
 async function driveFastUpload(id) {
   const item = state.items.find(i => i.id === id);
   if (!item || item.type !== "video") return;
@@ -1008,10 +1048,23 @@ async function driveFastUpload(id) {
   const blob = await dbGetFile(id);
   if (!blob) { toast("Arquivo local não encontrado para enviar.", "err"); return; }
 
+  let driveFolderId = null;
+  if (item.parentId) {
+    const folder = state.items.find(f => f.id === item.parentId && f.type === "folder");
+    if (folder) {
+      try {
+        const df = await ensureDriveFolderFor(folder);
+        driveFolderId = df.folderId;
+      } catch (e) {
+        toast("Não foi possível preparar a pasta do Drive: " + e.message, "err");
+      }
+    }
+  }
+
   const toastId = "up-" + id;
   progressToast(toastId, `⬆ Enviando "${item.title}"… 0%`);
   try {
-    const sessionUrl = await startResumableSession(driveState.accessToken, item.originalName || item.title, item.mime, blob.size);
+    const sessionUrl = await startResumableSession(driveState.accessToken, item.originalName || item.title, item.mime, blob.size, driveFolderId);
     const result = await xhrUploadResumable(sessionUrl, blob, (frac) => {
       progressToast(toastId, `⬆ Enviando "${item.title}"… ${Math.round(frac * 100)}%`);
     });
@@ -1026,16 +1079,59 @@ async function driveFastUpload(id) {
 }
 
 async function driveFastUploadFolder(folderId) {
+  const folder = state.items.find(i => i.id === folderId && i.type === "folder");
+  if (!folder) return;
+
   const eps = state.items
     .filter(i => i.type === "video" && i.parentId === folderId && !i.driveUrl)
-    .sort((a, b) => (a.episode ?? 999999) - (b.episode ?? 999999));
+    .sort((a, b) => (a.episode ?? 999999) - (b.episode ?? 999999) || a.createdAt - b.createdAt);
+
   if (!eps.length) { toast("Todos os episódios desta pasta já têm link do Drive (ou a pasta está vazia).", "warn"); return; }
+
   const ok = await ensureDriveToken();
   if (!ok) return;
-  toast(`⚡ Enviando ${eps.length} episódio(s) pro Drive em sequência…`, "ok", 3500);
-  for (const ep of eps) {
-    await driveFastUpload(ep.id);
+
+  const toastId = "folder-up-" + folderId;
+  progressToast(toastId, folder.driveFolderId ? `☁ Preparando envio pra "${folder.title}"…` : `📁 Criando pasta "${folder.title}" no Google Drive…`);
+
+  let driveFolder;
+  try {
+    driveFolder = await ensureDriveFolderFor(folder);
+  } catch (e) {
+    finishProgressToast(toastId, `❌ Não foi possível preparar a pasta no Drive: ${e.message}`, "err", 7000);
+    return;
   }
+  await copyText(driveFolder.link);
+  progressToast(toastId, `☁ Pasta "${folder.title}" pronta (link copiado). Enviando ${eps.length} episódio(s)…`);
+
+  let sent = 0;
+  for (const ep of eps) {
+    const blob = await dbGetFile(ep.id);
+    if (!blob) continue;
+    const epToastId = "up-" + ep.id;
+    progressToast(epToastId, `⬆ Enviando "${ep.title}"… 0%`);
+    try {
+      const sessionUrl = await startResumableSession(driveState.accessToken, ep.originalName || ep.title, ep.mime, blob.size, driveFolder.folderId);
+      const result = await xhrUploadResumable(sessionUrl, blob, (frac) => {
+        progressToast(epToastId, `⬆ Enviando "${ep.title}"… ${Math.round(frac * 100)}%`);
+      });
+      const epLink = await makeFilePublicAndGetLink(driveState.accessToken, result.id);
+      ep.driveUrl = epLink;
+      await dbPutItem(ep);
+      sent++;
+      finishProgressToast(epToastId, `✅ "${ep.title}" enviado para "${folder.title}"!`, "ok", 3000);
+    } catch (err) {
+      finishProgressToast(epToastId, `❌ Falha em "${ep.title}": ${err.message}`, "err", 6000);
+    }
+  }
+
+  finishProgressToast(
+    toastId,
+    `☁⚡ Pasta "${folder.title}" pronta (${sent}/${eps.length} enviados agora). Link público da pasta já está copiado!`,
+    "ok",
+    5500
+  );
+  render();
 }
 
 // ---------- Renderização ----------
