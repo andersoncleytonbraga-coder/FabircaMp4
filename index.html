@@ -941,7 +941,22 @@ const driveState = {
   accessToken: null,
   tokenExpiresAt: 0,
   tokenClient: null,
+  account: null,
 };
+
+// Descobre qual conta Google está conectada (para não misturar pastas de contas diferentes)
+async function loadDriveAccount() {
+  try {
+    const res = await fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)", {
+      headers: { "Authorization": "Bearer " + driveState.accessToken },
+    });
+    const data = await res.json();
+    driveState.account = (data.user && (data.user.emailAddress || data.user.permissionId)) || null;
+  } catch {
+    driveState.account = null;
+  }
+  updateDriveStatusUI();
+}
 
 function loadGIS() {
   return new Promise((resolve, reject) => {
@@ -958,7 +973,7 @@ function updateDriveStatusUI() {
   const el = $("driveStatusText");
   if (!el) return;
   el.textContent = (driveState.accessToken && Date.now() < driveState.tokenExpiresAt)
-    ? "☁⚡ Conectado."
+    ? "☁⚡ Conectado" + (driveState.account ? " como " + driveState.account : ".")
     : (driveState.clientId ? "Client ID salvo — clique em Conectar." : "Não conectado.");
 }
 
@@ -977,15 +992,17 @@ async function connectDrive() {
   driveState.tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: clientId,
     scope: "https://www.googleapis.com/auth/drive.file",
-    callback: (resp) => {
+    callback: async (resp) => {
       if (resp.error) { toast("Falha ao conectar: " + resp.error, "err"); return; }
       driveState.accessToken = resp.access_token;
       driveState.tokenExpiresAt = Date.now() + (resp.expires_in * 1000) - 60000;
-      toast("☁⚡ Conectado ao Google Drive!", "ok");
+      await loadDriveAccount();
+      toast("☁⚡ Conectado ao Google Drive" + (driveState.account ? " (" + driveState.account + ")" : "") + "!", "ok", 5000);
       updateDriveStatusUI();
     },
   });
-  driveState.tokenClient.requestAccessToken({ prompt: "consent" });
+  // select_account: sempre mostra a lista de contas, pra você poder trocar de conta quando quiser
+  driveState.tokenClient.requestAccessToken({ prompt: "select_account consent" });
 }
 
 function ensureDriveToken() {
@@ -996,11 +1013,12 @@ function ensureDriveToken() {
   }
   return new Promise((resolve) => {
     const prevCb = driveState.tokenClient.callback;
-    driveState.tokenClient.callback = (resp) => {
+    driveState.tokenClient.callback = async (resp) => {
       driveState.tokenClient.callback = prevCb;
       if (resp.error) { toast("Sessão do Drive expirou e não foi possível renovar: " + resp.error, "err"); resolve(false); return; }
       driveState.accessToken = resp.access_token;
       driveState.tokenExpiresAt = Date.now() + (resp.expires_in * 1000) - 60000;
+      await loadDriveAccount();
       resolve(true);
     };
     driveState.tokenClient.requestAccessToken({ prompt: "" });
@@ -1087,10 +1105,16 @@ async function createDriveFolderAndGetLink(accessToken, folderTitle) {
 
 // Garante que a pasta do acervo já tem uma pasta real no Drive — reaproveita se já existir (nunca duplica)
 async function ensureDriveFolderFor(folder) {
-  if (folder.driveFolderId) return { folderId: folder.driveFolderId, link: folder.driveUrl };
+  // reaproveita a pasta do Drive só se for da MESMA conta conectada agora
+  const sameAccount = !folder.driveAccount || folder.driveAccount === driveState.account;
+  if (folder.driveFolderId && sameAccount) {
+    if (!folder.driveAccount && driveState.account) { folder.driveAccount = driveState.account; await dbPutItem(folder); }
+    return { folderId: folder.driveFolderId, link: folder.driveUrl };
+  }
   const driveFolder = await createDriveFolderAndGetLink(driveState.accessToken, folder.title);
   folder.driveFolderId = driveFolder.folderId;
   folder.driveUrl = driveFolder.link;
+  folder.driveAccount = driveState.account || null;
   await dbPutItem(folder);
   return driveFolder;
 }
