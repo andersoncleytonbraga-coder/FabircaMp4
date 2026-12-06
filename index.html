@@ -177,6 +177,26 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
 .batch-group h4{font-size:.88rem;color:var(--mag)}
 .section-h{font-size:.9rem;color:var(--cyan);margin:14px 0 8px;letter-spacing:.3px}
 
+/* ===== Seleção em massa ===== */
+[hidden]{display:none!important}
+.card,.ep{position:relative}
+[data-card-id]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.selecting [data-card-id]::before{
+  content:"";position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;
+  border:2px solid var(--cyan);background:rgba(3,6,18,.85);z-index:5;
+  display:flex;align-items:center;justify-content:center;color:#041016;font-weight:900;font-size:1rem;
+}
+[data-card-id].sel{outline:2px solid var(--cyan);box-shadow:var(--glow-c)}
+body.selecting [data-card-id].sel::before{content:"✓";background:var(--cyan)}
+#selBar{
+  position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+  justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+  background:rgba(8,11,26,.97);border-top:1px solid rgba(0,229,255,.45);box-shadow:0 -6px 24px rgba(0,229,255,.18);
+}
+#selBar .cnt{font-weight:700;color:var(--cyan);font-size:.85rem;flex-basis:100%;text-align:center}
+body.selecting #toasts{bottom:120px}
+body.selecting #app{padding-bottom:170px}
+
 /* ===== Toast ===== */
 #toasts{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:99;display:flex;flex-direction:column;gap:8px;width:min(92vw,460px)}
 .toast{
@@ -224,6 +244,7 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
     <button class="btn" id="btnAddVideos">🎬 Adicionar Vídeos</button>
     <button class="btn mag" id="btnNewFolder">📁 Nova Pasta / Série</button>
     <button class="btn vio" id="btnBatchOrganize">📦 Organizar em Lote</button>
+    <button class="btn mag" id="btnSelectMode">☑ Selecionar</button>
     <button class="btn ok" id="btnDriveMain">☁ Google Drive</button>
     <button class="btn ok" id="btnDriveSettings">⚡ Drive Rápido</button>
     <button class="btn vio" id="btnExport">⇪ Exportar / Gerar Link &amp; Pacote</button>
@@ -412,6 +433,37 @@ video#vid{display:block;width:100%;max-height:62vh;background:#000}
   </div>
 </div>
 
+<!-- Barra de seleção em massa -->
+<div id="selBar" hidden>
+  <div class="cnt" id="selCount">0 selecionados</div>
+  <button class="btn sm" id="btnSelAll">☑ Todos</button>
+  <button class="btn sm mag" id="btnSelMove" disabled>📁 Mover p/ pasta</button>
+  <button class="btn sm danger" id="btnSelDelete" disabled>🗑 Excluir</button>
+  <button class="btn sm" id="btnSelCancel">✕ Cancelar</button>
+</div>
+
+<!-- Modal: Mover selecionados -->
+<div class="overlay" id="moveModal">
+  <div class="modal">
+    <h3 class="mag">📁 Mover <span id="moveCount">0</span> vídeo(s) para uma pasta</h3>
+    <div class="field"><label>PASTA DE DESTINO</label><select id="moveTarget"></select></div>
+    <div id="moveNewBox" hidden>
+      <div class="row">
+        <div class="field" style="flex:2"><label>NOME DA NOVA PASTA</label><input id="moveNewName" placeholder="Ex.: Novela das Nove"></div>
+        <div class="field"><label>CATEGORIA</label>
+          <select id="moveNewCat"><option>Novela</option><option>Série</option><option>Anime</option><option>Filmes</option><option>Documentários</option><option>Outros</option></select>
+        </div>
+      </div>
+    </div>
+    <label class="switch" style="margin:6px 0 4px"><input type="checkbox" id="moveRenumber" checked> Numerar os episódios na ordem do nome do arquivo</label>
+    <div class="hint">Os vídeos entram <b>depois</b> dos episódios que a pasta já tem. Você pode mudar o número de cada um depois em ✏ Editar ou com ▲▼. Links do Drive que já existem continuam salvos.</div>
+    <div class="foot">
+      <button class="btn sm danger" data-close="moveModal">Cancelar</button>
+      <button class="btn sm mag" id="btnConfirmMove">📁 Mover</button>
+    </div>
+  </div>
+</div>
+
 <div id="toasts"></div>
 
 <script>
@@ -437,6 +489,9 @@ const state = {
   folderCoverData: null,
   coverTarget: null,
   batchAnalysis: null,
+  selectMode: false,
+  selected: new Set(),
+  longPressFired: false,
 };
 
 const VIDEO_EXTS = ["mp4","mkv","webm","mov","m4v","avi","ogv","ts"];
@@ -882,7 +937,7 @@ async function commitBatch() {
 
 // ---------- Google Drive — Envio Rápido (OAuth, link automático) ----------
 const driveState = {
-  clientId: localStorage.getItem("driveClientId") || "",
+  clientId: localStorage.getItem("driveClientId") || "254190458588-kp4h7u2s63pljf9ut7fa7c3b5umbjlfj.apps.googleusercontent.com",
   accessToken: null,
   tokenExpiresAt: 0,
   tokenClient: null,
@@ -1142,7 +1197,9 @@ function renderStats() {
   $("stats").innerHTML = `<b>${videos.length}</b> vídeo(s) · <b>${folders.length}</b> pasta(s)<br>Armazenado: <b>${fmtSize(totalBytes) || "0 KB"}</b>`;
 }
 
-function render() {
+function render() { renderInner(); bindSelection(); }
+
+function renderInner() {
   renderStats();
   const root = $("content");
   const q = state.search.trim().toLowerCase();
@@ -1171,7 +1228,7 @@ function render() {
       ${eps.length === 0
         ? `<div class="empty"><span class="big">📂</span>Esta pasta ainda está vazia.<br>Clique em <b>+ Adicionar episódios aqui</b> ou arraste seus vídeos para cá.</div>`
         : `<div class="eplist" id="epList">${eps.map((ep, idx) => `
-            <div class="ep" data-id="${ep.id}">
+            <div class="ep" data-id="${ep.id}" data-card-id="${ep.id}">
               <div class="order-btns">
                 <button data-move="-1" data-id="${ep.id}" ${idx === 0 ? "disabled" : ""} title="Subir">▲</button>
                 <button data-move="1" data-id="${ep.id}" ${idx === eps.length - 1 ? "disabled" : ""} title="Descer">▼</button>
@@ -1232,7 +1289,7 @@ function render() {
       : (item.cover || "");
 
     return `
-      <div class="card">
+      <div class="card" ${isFolder ? "" : `data-card-id="${item.id}"`}>
         <div class="thumb" ${isFolder ? `data-open-folder="${item.id}"` : `data-play="${item.id}"`} style="${folderCover ? `background-image:url('${folderCover}')` : ""}">
           ${!folderCover ? `<div class="ph">${isFolder ? "📁" : "🎬"}</div>` : ""}
           <div class="play-ov">${isFolder ? "📂" : "▶"}</div>
@@ -1260,6 +1317,141 @@ function render() {
   }).join("")}</div>`;
 
   bindItemActions(root);
+}
+
+// ---------- Seleção em massa: segurar um vídeo marca; depois é só tocar nos outros ----------
+function updateSelBar() {
+  const n = state.selected.size;
+  document.body.classList.toggle("selecting", state.selectMode);
+  $("selBar").hidden = !state.selectMode;
+  $("selCount").textContent = n === 1 ? "1 selecionado" : n + " selecionados";
+  $("btnSelMove").disabled = n === 0;
+  $("btnSelDelete").disabled = n === 0;
+  $("btnSelectMode").textContent = state.selectMode ? "✕ Sair da seleção" : "☑ Selecionar";
+}
+function enterSelectMode() { if (!state.selectMode) { state.selectMode = true; updateSelBar(); } }
+function exitSelectMode() {
+  state.selectMode = false;
+  state.selected.clear();
+  updateSelBar();
+  render();
+}
+function toggleSelect(id, el) {
+  if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+  if (el) el.classList.toggle("sel", state.selected.has(id));
+  updateSelBar();
+}
+function bindSelection() {
+  document.querySelectorAll("#content [data-card-id]").forEach(el => {
+    const id = el.dataset.cardId;
+    el.classList.toggle("sel", state.selected.has(id));
+    if (el._selBound) return;
+    el._selBound = true;
+    let timer = null, sx = 0, sy = 0;
+    const start = (x, y) => {
+      sx = x; sy = y; clearTimeout(timer);
+      timer = setTimeout(() => {
+        state.longPressFired = true;
+        enterSelectMode();
+        toggleSelect(id, el);
+        if (navigator.vibrate) navigator.vibrate(30);
+      }, 500);
+    };
+    const cancel = () => { clearTimeout(timer); setTimeout(() => { state.longPressFired = false; }, 350); };
+    el.addEventListener("touchstart", e => start(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+    el.addEventListener("touchmove", e => {
+      const t = e.touches[0];
+      if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) clearTimeout(timer);
+    }, { passive: true });
+    el.addEventListener("touchend", cancel);
+    el.addEventListener("touchcancel", cancel);
+    el.addEventListener("mousedown", e => start(e.clientX, e.clientY));
+    el.addEventListener("mouseup", cancel);
+    el.addEventListener("mouseleave", () => clearTimeout(timer));
+    el.addEventListener("contextmenu", e => e.preventDefault());
+    el.addEventListener("click", e => {
+      if (state.longPressFired) { e.preventDefault(); e.stopPropagation(); state.longPressFired = false; return; }
+      if (!state.selectMode) return;
+      e.preventDefault(); e.stopPropagation();
+      toggleSelect(id, el);
+    }, true);
+  });
+}
+
+function openMoveModal() {
+  if (!state.selected.size) return;
+  const folders = state.items.filter(i => i.type === "folder");
+  const firstOther = folders.find(f => f.id !== state.openFolderId);
+  $("moveTarget").innerHTML =
+    `<option value="">(Raiz — sem pasta)</option><option value="__new__">➕ Criar nova pasta…</option>` +
+    folders.map(f => `<option value="${esc(f.id)}">📁 ${esc(f.title)}</option>`).join("");
+  $("moveTarget").value = firstOther ? firstOther.id : "__new__";
+  $("moveNewName").value = "";
+  $("moveCount").textContent = state.selected.size;
+  $("moveNewBox").hidden = $("moveTarget").value !== "__new__";
+  $("moveModal").classList.add("open");
+}
+
+async function confirmMove() {
+  const ids = [...state.selected];
+  const moving = ids.map(id => state.items.find(i => i.id === id)).filter(i => i && i.type === "video");
+  if (!moving.length) return;
+  const target = $("moveTarget").value;
+  let folder = null;
+
+  if (target === "__new__") {
+    const title = $("moveNewName").value.trim();
+    if (!title) { toast("Digite o nome da nova pasta.", "warn"); return; }
+    folder = state.items.find(i => i.type === "folder" && i.title.trim().toLowerCase() === title.toLowerCase());
+    if (!folder) {
+      folder = { id: uid(), type: "folder", title, category: $("moveNewCat").value, season: "", cover: null, driveUrl: "", createdAt: Date.now() };
+      await dbPutItem(folder);
+      state.items.push(folder);
+    }
+  } else if (target) {
+    folder = state.items.find(i => i.id === target && i.type === "folder");
+    if (!folder) { toast("Pasta de destino não encontrada.", "err"); return; }
+  }
+
+  moving.sort((a, b) => (a.originalName || a.title).localeCompare(b.originalName || b.title, "pt", { numeric: true, sensitivity: "base" }));
+
+  let nextEp = 1;
+  if (folder) {
+    const existing = state.items.filter(i => i.type === "video" && i.parentId === folder.id && !ids.includes(i.id));
+    const maxEp = existing.reduce((m, e) => Math.max(m, e.episode ?? 0), 0);
+    nextEp = Math.max(existing.length, maxEp) + 1;
+  }
+  const renumber = $("moveRenumber").checked;
+
+  for (const it of moving) {
+    it.parentId = folder ? folder.id : null;
+    if (folder) {
+      it.category = folder.category || "Série";
+      if (renumber || it.episode === null || it.episode === undefined) it.episode = nextEp++;
+    }
+    await dbPutItem(it);
+  }
+
+  state.selected.clear();
+  state.selectMode = false;
+  updateSelBar();
+  $("moveModal").classList.remove("open");
+  if (folder) state.openFolderId = folder.id; else state.openFolderId = null;
+  toast(folder ? `📁 ${moving.length} vídeo(s) movido(s) para "${folder.title}". Agora é só tocar em ⚡ Enviar pasta.` : `↩ ${moving.length} vídeo(s) voltaram para a raiz do acervo.`, "ok", 5500);
+  render();
+}
+
+async function deleteSelected() {
+  const ids = [...state.selected];
+  if (!ids.length) return;
+  if (!confirm(`Excluir ${ids.length} vídeo(s) deste navegador?\n\nIsso NÃO apaga nada do seu Google Drive.`)) return;
+  for (const id of ids) { await dbDelFile(id); await dbDelItem(id); }
+  state.items = state.items.filter(i => !ids.includes(i.id));
+  state.selected.clear();
+  state.selectMode = false;
+  updateSelBar();
+  toast(`🗑 ${ids.length} vídeo(s) removido(s) do acervo (do Drive nada foi apagado).`, "warn", 5000);
+  render();
 }
 
 function bindItemActions(container, folderEps = null) {
@@ -1571,6 +1763,18 @@ async function init() {
     $("batchModal").classList.add("open");
   };
   $("btnCommitBatch").onclick = commitBatch;
+
+  // Seleção em massa
+  $("btnSelectMode").onclick = () => { if (state.selectMode) exitSelectMode(); else { enterSelectMode(); toast("☑ Toque nos vídeos para marcar. Dica: segurar um vídeo também liga a seleção.", "ok", 4500); } };
+  $("btnSelCancel").onclick = exitSelectMode;
+  $("btnSelAll").onclick = () => {
+    document.querySelectorAll("#content [data-card-id]").forEach(el => { state.selected.add(el.dataset.cardId); el.classList.add("sel"); });
+    updateSelBar();
+  };
+  $("btnSelMove").onclick = openMoveModal;
+  $("btnSelDelete").onclick = deleteSelected;
+  $("moveTarget").onchange = () => { $("moveNewBox").hidden = $("moveTarget").value !== "__new__"; };
+  $("btnConfirmMove").onclick = confirmMove;
 
   // Drive Rápido (OAuth)
   $("driveClientIdInput").value = driveState.clientId;
