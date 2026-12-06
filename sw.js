@@ -3,7 +3,7 @@
    - Seus vídeos e o acervo ficam no IndexedDB do navegador; este arquivo NUNCA mexe neles.
    - Google (login/Drive) e qualquer outro site passam direto, sem cache.
    - Pra forçar atualização depois de mudar arquivos, troque o número em VERSION. */
-const VERSION = "acervo-v1";
+const VERSION = "acervo-v2";
 const SHELL = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (event) => {
