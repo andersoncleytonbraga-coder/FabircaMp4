@@ -251,6 +251,7 @@ body.selecting #app{padding-bottom:170px}
     <button class="btn mag" id="btnNewFolder">📁 Nova Pasta / Série</button>
     <button class="btn vio" id="btnBatchOrganize">📦 Organizar em Lote</button>
     <button class="btn mag" id="btnSelectMode">☑ Selecionar</button>
+    <button class="btn ok" id="btnFreeSpace">🧹 Liberar espaço</button>
     <button class="btn ok" id="btnDriveMain">☁ Google Drive</button>
     <button class="btn ok" id="btnDriveSettings">⚡ Drive Rápido</button>
     <button class="btn vio" id="btnExport">⇪ Exportar / Gerar Link &amp; Pacote</button>
@@ -672,6 +673,8 @@ async function handleSelectedFiles(fileList, targetFolderId = null) {
     : 0;
 
   let added = 0;
+  const failed = [];
+  let quotaHit = false;
   for (const file of files) {
     const parsed = parseFilename(file.name);
     const id = uid();
@@ -703,15 +706,25 @@ async function handleSelectedFiles(fileList, targetFolderId = null) {
       await dbPutItem(item);
       state.items.push(item);
       added++;
-    } catch {
-      break;
+    } catch (e) {
+      failed.push(file.name);
+      if (e && e.name === "QuotaExceededError") { quotaHit = true; break; }
     }
   }
 
-  if (added > 0) {
+  reportAddResult(added, files.length, failed, quotaHit);
+}
+
+// Resumo claro do que entrou e do que NÃO entrou (nunca falha em silêncio)
+function reportAddResult(added, total, failed, quotaHit) {
+  if (quotaHit) {
+    toast(`⚠ O NAVEGADOR FICOU SEM ESPAÇO: ${added} de ${total} vídeo(s) foram salvos e ${total - added} NÃO entraram. Envie os já salvos pro Drive (⚡) e use 🧹 Liberar espaço; depois adicione o resto.`, "err", 14000);
+  } else if (failed.length) {
+    toast(`⚠ ${added} de ${total} salvos. Falharam: ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? "…" : ""}`, "warn", 9000);
+  } else if (added > 0) {
     toast(`✅ ${added} vídeo(s) adicionado(s) ao acervo!`, "ok");
-    render();
   }
+  if (added > 0) render();
 }
 
 // ---------- Organizador em Lote: agrupa por série automaticamente ----------
@@ -889,7 +902,11 @@ async function commitBatch() {
   });
 
   let totalAdded = 0;
+  const failed = [];
+  let quotaHit = false;
+  const totalPlanned = Object.values(byName).reduce((n, g) => n + g.items.length, 0) + analysis.standalone.length;
   for (const nameKey in byName) {
+    if (quotaHit) break;
     const g = byName[nameKey];
     let folder = state.items.find(i => i.type === "folder" && i.title.trim().toLowerCase() === nameKey);
     if (!folder) {
@@ -913,14 +930,20 @@ async function commitBatch() {
         size: it.file.size, mime: it.file.type || "video/mp4",
         cover: cover || null, driveUrl: "", createdAt: Date.now() + totalAdded,
       };
-      await dbPutFile(id, it.file);
-      await dbPutItem(item);
-      state.items.push(item);
-      totalAdded++;
+      try {
+        await dbPutFile(id, it.file);
+        await dbPutItem(item);
+        state.items.push(item);
+        totalAdded++;
+      } catch (e) {
+        failed.push(it.file.name);
+        if (e && e.name === "QuotaExceededError") { quotaHit = true; break; }
+      }
     }
   }
 
   for (const s of analysis.standalone) {
+    if (quotaHit) break;
     const id = uid();
     const cover = await captureVideoCover(s.file, 4);
     const item = {
@@ -929,13 +952,18 @@ async function commitBatch() {
       size: s.file.size, mime: s.file.type || "video/mp4",
       cover: cover || null, driveUrl: "", createdAt: Date.now() + totalAdded,
     };
-    await dbPutFile(id, s.file);
-    await dbPutItem(item);
-    state.items.push(item);
-    totalAdded++;
+    try {
+      await dbPutFile(id, s.file);
+      await dbPutItem(item);
+      state.items.push(item);
+      totalAdded++;
+    } catch (e) {
+      failed.push(s.file.name);
+      if (e && e.name === "QuotaExceededError") { quotaHit = true; break; }
+    }
   }
 
-  toast(`✅ ${totalAdded} vídeo(s) organizados e salvos no acervo!`, "ok");
+  reportAddResult(totalAdded, totalPlanned, failed, quotaHit);
   $("batchModal").classList.remove("open");
   state.batchAnalysis = null;
   render();
@@ -1155,6 +1183,7 @@ async function driveFastUpload(id) {
     });
     const link = await makeFilePublicAndGetLink(driveState.accessToken, result.id);
     item.driveUrl = link;
+    item.driveUploaded = true;
     await dbPutItem(item);
     finishProgressToast(toastId, `☁⚡ "${item.title}" enviado! Link público gerado automaticamente.`, "ok");
     render();
@@ -1191,6 +1220,11 @@ async function driveFastUploadFolder(folderId) {
 
   let sent = 0;
   for (const ep of eps) {
+    // renova o acesso do Google se já passou da validade (pastas grandes levam mais de 1 hora)
+    if (!(await ensureDriveToken())) {
+      toast("⚠ O acesso do Google venceu no meio do envio. Toque em ⚡ Drive Rápido → Conectar e depois em ⚡ Enviar pasta de novo: ele continua só nos que faltam.", "err", 9000);
+      break;
+    }
     const blob = await dbGetFile(ep.id);
     if (!blob) continue;
     const epToastId = "up-" + ep.id;
@@ -1202,6 +1236,7 @@ async function driveFastUploadFolder(folderId) {
       });
       const epLink = await makeFilePublicAndGetLink(driveState.accessToken, result.id);
       ep.driveUrl = epLink;
+      ep.driveUploaded = true;
       await dbPutItem(ep);
       sent++;
       finishProgressToast(epToastId, `✅ "${ep.title}" enviado para "${folder.title}"!`, "ok", 3000);
@@ -1223,8 +1258,38 @@ async function driveFastUploadFolder(folderId) {
 function renderStats() {
   const videos = state.items.filter(i => i.type === "video");
   const folders = state.items.filter(i => i.type === "folder");
-  const totalBytes = videos.reduce((acc, v) => acc + (v.size || 0), 0);
-  $("stats").innerHTML = `<b>${videos.length}</b> vídeo(s) · <b>${folders.length}</b> pasta(s)<br>Armazenado: <b>${fmtSize(totalBytes) || "0 KB"}</b>`;
+  const totalBytes = videos.filter(v => !v.onlyDrive).reduce((acc, v) => acc + (v.size || 0), 0);
+  const onlyDrive = videos.filter(v => v.onlyDrive).length;
+  $("stats").innerHTML = `<b>${videos.length}</b> vídeo(s) · <b>${folders.length}</b> pasta(s)${onlyDrive ? ` · <b>${onlyDrive}</b> só no Drive` : ""}<br>Neste aparelho: <b>${fmtSize(totalBytes) || "0 KB"}</b> <span id="storageInfo"></span>`;
+  updateStorageInfo();
+}
+
+// Mostra quanto espaço o navegador permite guardar e quanto já usou (é isso que enche com vídeos grandes)
+async function updateStorageInfo() {
+  try {
+    if (!navigator.storage || !navigator.storage.estimate) return;
+    const { usage, quota } = await navigator.storage.estimate();
+    const el = $("storageInfo");
+    if (el && quota) el.innerHTML = `· navegador: <b>${fmtSize(usage)}</b> de <b>${fmtSize(quota)}</b>`;
+  } catch {}
+}
+
+// Remove só a cópia LOCAL dos vídeos que o próprio app enviou pro Drive. Nunca mexe no Drive.
+async function freeLocalSpace() {
+  const cand = state.items.filter(i => i.type === "video" && i.driveUploaded && i.driveUrl && !i.onlyDrive);
+  if (!cand.length) {
+    toast("Nada pra liberar ainda: só libero vídeos que o próprio app enviou pro Drive (⚡) com sucesso.", "warn", 6500);
+    return;
+  }
+  const bytes = cand.reduce((a, v) => a + (v.size || 0), 0);
+  if (!confirm(`${cand.length} vídeo(s) já enviados ao Drive ocupam ${fmtSize(bytes)} neste aparelho.\n\nRemover só a cópia local? O item, a capa e o link continuam no acervo e o vídeo passa a abrir pelo Drive. Nada é apagado do Drive.`)) return;
+  for (const v of cand) {
+    await dbDelFile(v.id);
+    v.onlyDrive = true;
+    await dbPutItem(v);
+  }
+  toast(`🧹 ${fmtSize(bytes)} liberados neste aparelho (${cand.length} vídeo(s) agora só no Drive).`, "ok", 6000);
+  render();
 }
 
 function render() { renderInner(); bindSelection(); }
@@ -1266,7 +1331,7 @@ function renderInner() {
               <div class="mini" data-play="${ep.id}" style="${ep.cover ? `background-image:url('${ep.cover}')` : ""}"></div>
               <div class="info">
                 <b>${ep.episode !== null && ep.episode !== undefined ? `Ep. ${String(ep.episode).padStart(2, "0")} — ` : ""}${esc(ep.title)}</b>
-                <small>${fmtSize(ep.size)} ${ep.driveUrl ? '· <span style="color:var(--ok)">☁ Drive salvo</span>' : ""}</small>
+                <small>${fmtSize(ep.size)} ${ep.driveUrl ? (ep.onlyDrive ? '· <span style="color:var(--ok)">☁ só no Drive</span>' : '· <span style="color:var(--ok)">☁ Drive salvo</span>') : ""}</small>
               </div>
               <div class="acts">
                 <button class="btn sm" data-play="${ep.id}">▶ Assistir</button>
@@ -1330,7 +1395,7 @@ function renderInner() {
           <div class="ctitle">${esc(item.title)}</div>
           <div class="cmeta">
             ${isFolder ? `${esc(item.category || "Coleção")}${item.season ? ` · Temp. ${esc(item.season)}` : ""}` : fmtSize(item.size)}
-            ${item.driveUrl ? ' · <span class="drive-ok">☁ Drive</span>' : ""}
+            ${item.driveUrl ? (item.onlyDrive ? ' · <span class="drive-ok">☁ só no Drive</span>' : ' · <span class="drive-ok">☁ Drive</span>') : ""}
           </div>
           <div class="cactions">
             ${isFolder
@@ -1746,7 +1811,9 @@ async function init() {
 
   $("btnAddVideos").onclick = () => { state.pendingFolderFiles = null; $("filePicker").click(); };
   $("filePicker").onchange = async (e) => {
-    await handleSelectedFiles(e.target.files, state.pendingFolderFiles);
+    const targetFolder = state.pendingFolderFiles;
+    state.pendingFolderFiles = null;
+    await handleSelectedFiles(e.target.files, targetFolder);
     e.target.value = "";
   };
 
@@ -1796,6 +1863,7 @@ async function init() {
 
   // Seleção em massa
   $("btnSelectMode").onclick = () => { if (state.selectMode) exitSelectMode(); else { enterSelectMode(); toast("☑ Toque nos vídeos para marcar. Dica: segurar um vídeo também liga a seleção.", "ok", 4500); } };
+  $("btnFreeSpace").onclick = freeLocalSpace;
   $("btnSelCancel").onclick = exitSelectMode;
   $("btnSelAll").onclick = () => {
     document.querySelectorAll("#content [data-card-id]").forEach(el => { state.selected.add(el.dataset.cardId); el.classList.add("sel"); });
