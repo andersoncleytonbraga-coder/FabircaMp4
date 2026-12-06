@@ -444,6 +444,7 @@ body.selecting #app{padding-bottom:170px}
 <div id="selBar" hidden>
   <div class="cnt" id="selCount">0 selecionados</div>
   <button class="btn sm" id="btnSelAll">☑ Todos</button>
+  <button class="btn sm ok" id="btnSelUpload" disabled>⚡ Enviar p/ Drive</button>
   <button class="btn sm mag" id="btnSelMove" disabled>📁 Mover p/ pasta</button>
   <button class="btn sm danger" id="btnSelDelete" disabled>🗑 Excluir</button>
   <button class="btn sm" id="btnSelCancel">✕ Cancelar</button>
@@ -1192,6 +1193,28 @@ async function driveFastUpload(id) {
   }
 }
 
+// Envia vários vídeos selecionados, um de cada vez, na ordem do nome. Soltos vão pra raiz do Drive;
+// os que estão numa pasta do app vão pra pasta correspondente. Quem já tem link é pulado.
+async function driveFastUploadSelected() {
+  const items = [...state.selected]
+    .map(id => state.items.find(i => i.id === id))
+    .filter(i => i && i.type === "video" && !i.driveUrl && !i.onlyDrive)
+    .sort((a, b) => (a.originalName || a.title).localeCompare(b.originalName || b.title, "pt", { numeric: true, sensitivity: "base" }));
+  if (!items.length) { toast("Os selecionados já têm link do Drive (ou não têm o arquivo neste aparelho).", "warn", 5000); return; }
+  if (!(await ensureDriveToken())) return;
+  toast(`⚡ Enviando ${items.length} vídeo(s) um por vez. Deixe a tela ligada no Wi-Fi até terminar.`, "ok", 5000);
+  let ok = 0;
+  for (const it of items) {
+    await driveFastUpload(it.id);
+    if (it.driveUrl) ok++;
+    else if (!(driveState.accessToken && Date.now() < driveState.tokenExpiresAt)) break; // acesso venceu: para e avisa
+  }
+  const left = items.length - ok;
+  toast(left
+    ? `☁⚡ ${ok} de ${items.length} enviados. ${left} ficaram sem envio — toque em ⚡ Enviar p/ Drive de novo: ele manda só os que faltam.`
+    : `☁⚡ ${ok} vídeo(s) enviados ao Drive com link público!`, left ? "warn" : "ok", 9000);
+}
+
 async function driveFastUploadFolder(folderId) {
   const folder = state.items.find(i => i.id === folderId && i.type === "folder");
   if (!folder) return;
@@ -1421,6 +1444,7 @@ function updateSelBar() {
   $("selBar").hidden = !state.selectMode;
   $("selCount").textContent = n === 1 ? "1 selecionado" : n + " selecionados";
   $("btnSelMove").disabled = n === 0;
+  $("btnSelUpload").disabled = n === 0;
   $("btnSelDelete").disabled = n === 0;
   $("btnSelectMode").textContent = state.selectMode ? "✕ Sair da seleção" : "☑ Selecionar";
 }
@@ -1864,6 +1888,7 @@ async function init() {
   // Seleção em massa
   $("btnSelectMode").onclick = () => { if (state.selectMode) exitSelectMode(); else { enterSelectMode(); toast("☑ Toque nos vídeos para marcar. Dica: segurar um vídeo também liga a seleção.", "ok", 4500); } };
   $("btnFreeSpace").onclick = freeLocalSpace;
+  $("btnSelUpload").onclick = driveFastUploadSelected;
   $("btnSelCancel").onclick = exitSelectMode;
   $("btnSelAll").onclick = () => {
     document.querySelectorAll("#content [data-card-id]").forEach(el => { state.selected.add(el.dataset.cardId); el.classList.add("sel"); });
