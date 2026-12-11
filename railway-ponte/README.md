@@ -140,7 +140,8 @@ lote, `PONTE_TOKEN` obrigatório e recusa de senha no ambiente.
 | Arquivo | O que é |
 | --- | --- |
 | `../index.html` | FabircaMp4 + botão 📺, modal do lote ok.ru, progresso e botão de copiar a lista. |
-| `../okru-lote.js` | Lógica pura do lote (ordenar, montar a lista) — usada pelo celular e pelos testes. |
+| `../okru-lote.js` | Lógica pura do lote (ordenar, montar a lista) — usada pelo celular (arquivo da raiz). |
+| `okru-lote.js` | Cópia idêntica do arquivo da raiz, dentro desta pasta — o Railway só publica esta pasta, então o `server.js` usa esta cópia. Se mudar a lógica, mude nos dois. |
 | `server.js` | Serviço do Railway: recebe 1 por vez, devolve o link, apaga o arquivo, registra o progresso. |
 | `okru.js` | Adaptador do ok.ru: caminho A (oficial), caminho B (documentado, não implementado), modo fake (testes). |
 | `.env.example` | Só os NOMES das variáveis — nunca valores. |

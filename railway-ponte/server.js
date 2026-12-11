@@ -29,7 +29,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { lerConfig, configuradoParaModo, uploadParaOkru } = require("./okru");
-const { montarListaPainel } = require("../okru-lote");
+const { montarListaPainel } = require("./okru-lote"); // cópia dentro de railway-ponte: o Railway só publica esta pasta, o arquivo da raiz não vai junto
 
 const TMP_DIR = path.join(os.tmpdir(), "ponte-okru");
 fs.mkdirSync(TMP_DIR, { recursive: true });
