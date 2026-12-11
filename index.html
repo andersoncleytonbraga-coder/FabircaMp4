@@ -160,6 +160,18 @@ header{
 .cover-edit img,.cover-edit .cv-ph{width:190px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid rgba(0,229,255,.3);background:#070a18;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:.75rem;text-align:center;padding:6px}
 .hint{font-size:.72rem;color:var(--dim);line-height:1.5;margin-top:4px}
 .hint b{color:var(--warn)}
+
+/* ===== Ponte ok.ru via Railway ===== */
+.okru-row{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid rgba(139,92,255,.25);margin-bottom:8px}
+.okru-row .ord{font-weight:800;color:var(--cyan);min-width:26px;text-align:center}
+.okru-row .info{flex:1;min-width:0}
+.okru-row .info b{display:block;font-size:.88rem;word-break:break-word}
+.okru-row .info small{color:var(--dim);font-size:.72rem;word-break:break-all}
+.okru-row .st{font-size:.72rem;font-weight:700;white-space:nowrap}
+.okru-row .st.ok{color:var(--ok)} .okru-row .st.err{color:var(--err)} .okru-row .st.run{color:var(--warn)}
+.okru-row .acts{display:flex;gap:4px}
+.okru-row .acts button{cursor:pointer;background:rgba(0,229,255,.08);border:1px solid rgba(0,229,255,.3);color:var(--cyan);border-radius:6px;padding:3px 8px;font-size:.72rem}
+#okruSaida{width:100%;min-height:110px;background:rgba(5,7,18,.85);border:1px solid rgba(139,92,255,.35);border-radius:8px;color:var(--txt);padding:10px;font-size:.8rem;line-height:1.5}
 .steps{counter-reset:s;list-style:none;display:flex;flex-direction:column;gap:9px;margin:10px 0}
 .steps li{position:relative;padding:10px 12px 10px 44px;background:rgba(0,229,255,.05);border:1px solid rgba(0,229,255,.18);border-radius:10px;font-size:.83rem;line-height:1.5}
 .steps li::before{
@@ -254,6 +266,7 @@ body.selecting #app{padding-bottom:170px}
     <button class="btn ok" id="btnFreeSpace">🧹 Liberar espaço</button>
     <button class="btn ok" id="btnDriveMain">☁ Google Drive</button>
     <button class="btn ok" id="btnDriveSettings">⚡ Drive Rápido</button>
+    <button class="btn vio" id="btnOkru">📺 Enviar p/ ok.ru</button>
     <button class="btn vio" id="btnExport">⇪ Exportar / Gerar Link &amp; Pacote</button>
   </div>
 
@@ -271,6 +284,7 @@ body.selecting #app{padding-bottom:170px}
 
 <input type="file" id="filePicker" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" multiple hidden>
 <input type="file" id="batchFilePicker" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" multiple hidden>
+<input type="file" id="okruFilePicker" accept="video/*,.mkv,.mp4,.webm,.mov,.avi,.m4v" multiple hidden>
 <input type="file" id="coverPicker" accept="image/*" hidden>
 <input type="file" id="importPicker" accept="application/json,.json" hidden>
 <video id="hiddenVideo" muted playsinline preload="metadata"></video>
@@ -441,6 +455,40 @@ body.selecting #app{padding-bottom:170px}
 </div>
 
 <!-- Barra de seleção em massa -->
+<!-- Modal: Ponte ok.ru via Railway -->
+<div class="overlay" id="okruModal">
+  <div class="modal" style="max-width:780px">
+    <h3 class="mag">📺 Enviar lote p/ ok.ru (via Railway)</h3>
+    <div class="hint">O celular manda <b>1 vídeo por vez</b> para o Railway, que sobe para o ok.ru, devolve o link e <b>apaga o arquivo na hora</b>. O lote é organizado de uma vez e o envio é contínuo — você não precisa tocar em cada episódio. Se um falhar, o lote continua. <b>Nunca digite a senha do ok.ru aqui.</b> Configuração e riscos em <b>railway-ponte/README.md</b>.</div>
+    <div class="field"><label>ENDEREÇO DO SERVIÇO NO RAILWAY</label><input id="okruRailwayUrl" placeholder="https://seu-servico.up.railway.app"></div>
+    <div class="field"><label>SENHA DA PONTE (PONTE_TOKEN — só se você configurou no Railway)</label><input id="okruPonteToken" type="password" placeholder="O código que você inventou no Railway" autocomplete="off"></div>
+    <div class="row">
+      <button class="btn sm" id="okruBtnSalvar">💾 Salvar endereço</button>
+      <button class="btn sm ok" id="okruBtnTestar">🔍 Testar ligação</button>
+      <span class="ep-mini" id="okruStatusConexao">Endereço não salvo.</span>
+    </div>
+    <div class="field" style="margin-top:12px"><label>NOME DO LOTE (vai no topo da lista para o Painelrobo)</label><input id="okruLoteNome" placeholder="Ex.: Ezel — Dublado"></div>
+    <div class="row">
+      <button class="btn sm mag" id="okruBtnEscolher">🎬 Escolher episódios</button>
+      <button class="btn sm danger" id="okruBtnLimpar">🧹 Limpar lista</button>
+    </div>
+    <div class="section-h">📋 Conferência do lote (<span id="okruContagem">0 episódios</span>)</div>
+    <div id="okruLista"><div class="hint">Nenhum episódio escolhido. Toque em "Escolher episódios" e selecione os vídeos do lote — a ordem já vem por temporada e episódio, e dá para ajustar com as setinhas ↑ ↓.</div></div>
+    <div class="hint" id="okruProgresso">Nada enviado ainda.</div>
+    <div class="foot" style="justify-content:flex-start">
+      <button class="btn sm vio" id="okruBtnEnviar">▶ Enviar 1 por vez</button>
+      <button class="btn sm" id="okruBtnPausar">⏸ Pausar</button>
+      <button class="btn sm" id="okruBtnTentar">🔁 Tentar os que falharam</button>
+    </div>
+    <div class="section-h">🔗 Lista para o Painelrobo</div>
+    <textarea id="okruSaida" readonly placeholder="Os links aparecem aqui, na ordem, conforme cada episódio é enviado."></textarea>
+    <div class="foot">
+      <button class="btn sm danger" data-close="okruModal">Fechar</button>
+      <button class="btn sm ok" id="okruBtnCopiar">📋 Copiar lista para o Painelrobo</button>
+    </div>
+  </div>
+</div>
+
 <div id="selBar" hidden>
   <div class="cnt" id="selCount">0 selecionados</div>
   <button class="btn sm" id="btnSelAll">☑ Todos</button>
@@ -474,6 +522,7 @@ body.selecting #app{padding-bottom:170px}
 
 <div id="toasts"></div>
 
+<script src="okru-lote.js"></script>
 <script>
 "use strict";
 /* =========================================================
@@ -2054,6 +2103,196 @@ async function init() {
 
   render();
 }
+
+// ---------- Ponte ok.ru via Railway (1 vídeo por vez) ----------
+// O celular organiza o lote (okru-lote.js), manda 1 vídeo por vez para o
+// Railway e guarda os links na ordem. O Railway sobe para o ok.ru, devolve
+// o link e apaga o arquivo na hora (ver railway-ponte/server.js).
+// Falha num episódio NÃO para o lote. Senha do ok.ru NUNCA é pedida aqui.
+const okruState = { lote: [], enviando: false, pausado: false };
+function okruEsc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function okruBase() {
+  return (localStorage.getItem("okruRailwayUrl") || "").replace(/\/+$/, "");
+}
+function okruToken() {
+  return localStorage.getItem("okruPonteToken") || "";
+}
+function okruStatusDe(it) {
+  if (it.status === "pronto") return { txt: "✅ no ok.ru", cls: "ok" };
+  if (it.status === "erro") return { txt: "❌ falhou", cls: "err" };
+  if (it.status === "enviando") return { txt: "⏫ enviando…", cls: "run" };
+  return { txt: "⏳ na fila", cls: "" };
+}
+function okruRotulo(it) {
+  const ep = it.episodio != null ? (it.temporada != null ? `S${it.temporada}E${it.episodio}` : `Episódio ${it.episodio}`) : "sem nº";
+  const tamanho = it.file ? ` • ${(it.file.size / 1024 / 1024).toFixed(0)} MB` : "";
+  return `${ep}${tamanho}`;
+}
+function okruRender() {
+  const lista = $("okruLista");
+  $("okruContagem").textContent = `${okruState.lote.length} episódio${okruState.lote.length === 1 ? "" : "s"}`;
+  if (!okruState.lote.length) {
+    lista.innerHTML = `<div class="hint">Nenhum episódio escolhido. Toque em "Escolher episódios" e selecione os vídeos do lote — a ordem já vem por temporada e episódio, e dá para ajustar com as setinhas ↑ ↓.</div>`;
+  } else {
+    lista.innerHTML = okruState.lote.map((it, i) => {
+      const st = okruStatusDe(it);
+      const detalhe = it.url ? okruEsc(it.url) : it.erro ? okruEsc(it.erro) : okruEsc(it.nome);
+      return `<div class="okru-row"><span class="ord">${i + 1}</span>
+        <div class="info"><b>${okruEsc(it.titulo)}</b><small>${okruEsc(okruRotulo(it))} — ${detalhe}</small></div>
+        <span class="st ${st.cls}">${st.txt}</span>
+        <div class="acts">
+          <button data-okru-up="${i}" ${i === 0 ? "disabled" : ""} title="Subir na ordem">↑</button>
+          <button data-okru-down="${i}" ${i === okruState.lote.length - 1 ? "disabled" : ""} title="Descer na ordem">↓</button>
+          <button data-okru-rm="${i}" title="Tirar do lote">✕</button>
+        </div></div>`;
+    }).join("");
+    lista.querySelectorAll("[data-okru-up]").forEach(b => b.onclick = () => { const i = +b.dataset.okruUp; [okruState.lote[i - 1], okruState.lote[i]] = [okruState.lote[i], okruState.lote[i - 1]]; okruRender(); okruAtualizarSaida(); });
+    lista.querySelectorAll("[data-okru-down]").forEach(b => b.onclick = () => { const i = +b.dataset.okruDown; [okruState.lote[i + 1], okruState.lote[i]] = [okruState.lote[i], okruState.lote[i + 1]]; okruRender(); okruAtualizarSaida(); });
+    lista.querySelectorAll("[data-okru-rm]").forEach(b => b.onclick = () => { okruState.lote.splice(+b.dataset.okruRm, 1); okruRender(); okruAtualizarSaida(); });
+  }
+  const prontos = okruState.lote.filter(i => i.status === "pronto").length;
+  const erros = okruState.lote.filter(i => i.status === "erro").length;
+  const fila = okruState.lote.length - prontos - erros;
+  $("okruProgresso").textContent = okruState.lote.length
+    ? `${prontos} de ${okruState.lote.length} prontos • ${erros} com erro • ${fila} na fila${okruState.enviando ? " • enviando…" : ""}`
+    : "Nada enviado ainda.";
+}
+function okruAtualizarSaida() {
+  $("okruSaida").value = OkruLote.montarListaPainel(okruState.lote, $("okruLoteNome").value.trim());
+}
+async function okruTestar() {
+  const base = okruBase();
+  const el = $("okruStatusConexao");
+  if (!base) { el.textContent = "Cole o endereço do Railway primeiro."; return false; }
+  el.textContent = "Testando…";
+  try {
+    const r = await fetch(base + "/health");
+    const j = await r.json();
+    el.textContent = j.configurado
+      ? `Ligado ✓ — modo ${j.modo}, configurado.`
+      : `Ligado, mas NÃO configurado (modo ${j.modo}) — falta configurar o ok.ru no Railway. Ver README.`;
+    return j.configurado;
+  } catch (e) {
+    el.textContent = `Não consegui falar com o Railway: ${e.message}`;
+    return false;
+  }
+}
+async function okruEnviarUm(it, ordem) {
+  const base = okruBase();
+  const form = new FormData();
+  form.append("video", it.file, it.nome);
+  form.append("titulo", it.titulo);
+  form.append("temporada", it.temporada == null ? "" : String(it.temporada));
+  form.append("episodio", it.episodio == null ? "" : String(it.episodio));
+  form.append("ordem", String(ordem));
+  form.append("lote", $("okruLoteNome").value.trim());
+  const headers = {};
+  if (okruToken()) headers["X-Ponte-Token"] = okruToken();
+  const r = await fetch(base + "/upload", { method: "POST", headers, body: form });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.erro || `Railway respondeu HTTP ${r.status}.`);
+  it.url = j.url;
+  it.status = "pronto";
+}
+async function okruEnviarLote() {
+  const base = okruBase();
+  if (!base) { toast("Cole o endereço do Railway primeiro (botão 💾 Salvar endereço).", "warn"); return; }
+  if (!okruState.lote.length) { toast("Escolha os episódios do lote primeiro.", "warn"); return; }
+  if (okruState.enviando) return;
+  okruState.enviando = true;
+  okruState.pausado = false;
+  const pendentes = okruState.lote.filter(i => i.status !== "pronto").length;
+  toast(`📺 Enviando ${pendentes} episódio(s) um por vez. Deixe a tela ligada no Wi-Fi até terminar.`, "ok", 6000);
+  for (let i = 0; i < okruState.lote.length; i++) {
+    if (okruState.pausado) break;
+    const it = okruState.lote[i];
+    if (it.status === "pronto") continue;
+    it.status = "enviando";
+    it.erro = null;
+    okruRender();
+    try {
+      await okruEnviarUm(it, i + 1);
+    } catch (e) {
+      it.status = "erro";
+      it.erro = e.message;
+    }
+    okruRender();
+    okruAtualizarSaida();
+  }
+  okruState.enviando = false;
+  const prontos = okruState.lote.filter(i => i.status === "pronto").length;
+  const erros = okruState.lote.filter(i => i.status === "erro").length;
+  toast(
+    erros
+      ? `📺 ${prontos} de ${okruState.lote.length} no ok.ru. ${erros} falharam — toque em "🔁 Tentar os que falharam".`
+      : `📺 ${prontos} episódio(s) no ok.ru! Toque em "📋 Copiar lista para o Painelrobo".`,
+    erros ? "warn" : "ok", 9000
+  );
+}
+$("btnOkru").onclick = () => {
+  $("okruRailwayUrl").value = okruBase();
+  $("okruPonteToken").value = okruToken();
+  $("okruStatusConexao").textContent = okruBase() ? "Endereço salvo." : "Endereço não salvo.";
+  $("okruModal").classList.add("open");
+  okruRender();
+  okruAtualizarSaida();
+};
+$("okruBtnSalvar").onclick = () => {
+  const url = $("okruRailwayUrl").value.trim().replace(/\/+$/, "");
+  const token = $("okruPonteToken").value.trim();
+  if (!/^https?:\/\//.test(url)) { toast("O endereço do Railway precisa começar com https://", "warn"); return; }
+  localStorage.setItem("okruRailwayUrl", url);
+  if (token) localStorage.setItem("okruPonteToken", token);
+  else localStorage.removeItem("okruPonteToken");
+  $("okruStatusConexao").textContent = "Endereço salvo neste aparelho.";
+  toast("📺 Endereço do Railway salvo.", "ok");
+};
+$("okruBtnTestar").onclick = okruTestar;
+$("okruBtnEscolher").onclick = () => $("okruFilePicker").click();
+$("okruFilePicker").onchange = (e) => {
+  const arquivos = [...(e.target.files || [])];
+  if (!arquivos.length) return;
+  const novos = arquivos.map(f => {
+    const p = OkruLote.parseNomeEpisodio(f.name);
+    return { file: f, nome: f.name, titulo: p.titulo, temporada: p.temporada, episodio: p.episodio, status: "na-fila", url: null, erro: null };
+  });
+  okruState.lote = OkruLote.ordenarLote([...okruState.lote, ...novos]);
+  e.target.value = "";
+  okruRender();
+  okruAtualizarSaida();
+  toast(`📺 ${novos.length} episódio(s) no lote, em ordem. Confira a lista antes de enviar.`, "ok", 6000);
+};
+$("okruBtnLimpar").onclick = () => {
+  if (okruState.enviando) { toast("Espere o envio terminar (ou pause) antes de limpar.", "warn"); return; }
+  okruState.lote = [];
+  okruRender();
+  okruAtualizarSaida();
+};
+$("okruBtnEnviar").onclick = okruEnviarLote;
+$("okruBtnPausar").onclick = () => {
+  okruState.pausado = true;
+  toast("⏸ Pausando depois do episódio atual. Os que já foram ficam com o link salvo.", "warn");
+};
+$("okruBtnTentar").onclick = () => {
+  okruState.lote.forEach(i => { if (i.status === "erro") { i.status = "na-fila"; i.erro = null; } });
+  okruRender();
+  okruEnviarLote();
+};
+$("okruLoteNome").oninput = okruAtualizarSaida;
+$("okruBtnCopiar").onclick = async () => {
+  const texto = $("okruSaida").value.trim();
+  if (!texto) { toast("Ainda não há links prontos para copiar.", "warn"); return; }
+  try {
+    await navigator.clipboard.writeText(texto);
+    toast("📋 Lista copiada! Agora cole no Painelrobo.", "ok");
+  } catch {
+    $("okruSaida").focus();
+    $("okruSaida").select();
+    toast("📋 Não consegui copiar sozinho — o texto está selecionado, toque em Copiar.", "warn", 6000);
+  }
+};
 
 init();
 
