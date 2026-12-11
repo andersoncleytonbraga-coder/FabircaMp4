@@ -15,7 +15,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { parseNomeEpisodio, ordenarLote, montarListaPainel } = require("../../okru-lote");
+const { parseNomeEpisodio, ordenarLote, montarListaPainel } = require("../okru-lote"); // cópia dentro de railway-ponte (mesmo conteúdo do arquivo da raiz)
 const { criarApp } = require("../server");
 const { lerConfig } = require("../okru");
 
